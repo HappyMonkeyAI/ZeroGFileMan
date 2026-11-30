@@ -28,6 +28,7 @@ describe('buildContextMenu', () => {
     const win = buildContextMenu(target, 'win32');
     expect(commands(win)).toEqual([
       'item:open',
+      'item:preview',
       'file:open-notepad',
       'item:open-cursor',
       'file:reveal',
@@ -43,6 +44,13 @@ describe('buildContextMenu', () => {
     expect(commands(buildContextMenu(target, 'linux'))).not.toContain('file:open-notepad');
     expect(byCommand(win, 'file:reveal').label).toBe('Show in Explorer');
     expect(byCommand(buildContextMenu(target, 'darwin'), 'file:reveal').label).toBe('Reveal in Finder');
+  });
+
+  it('offers Preview only for files', () => {
+    const file = buildContextMenu({ kind: 'file', canPaste: false, canTransfer: true }, 'win32');
+    expect(commands(file)).toContain('item:preview');
+    const dir = buildContextMenu({ kind: 'directory', canPaste: false, canTransfer: true }, 'win32');
+    expect(commands(dir)).not.toContain('item:preview');
   });
 
   it('offers terminal and favorites for folders, not Notepad', () => {

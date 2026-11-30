@@ -25,6 +25,7 @@ export type ContextMenuTarget = {
 /** Commands only the context menu sends; they act on the selected entry. */
 export type ContextMenuCommand =
   | 'item:open'
+  | 'item:preview'
   | 'item:open-cursor'
   | 'item:copy-path'
   | 'item:terminal'
@@ -97,6 +98,7 @@ export function buildContextMenu(target: ContextMenuTarget, platform: NodeJS.Pla
     ? [item('Open', 'item:open'), item('Open in Terminal', 'item:terminal'), item('Open with Cursor', 'item:open-cursor')]
     : [
         item('Open', 'item:open'),
+        item('Preview in Pane', 'item:preview'),
         ...(windows ? [item('Open with Notepad', 'file:open-notepad')] : []),
         item('Open with Cursor', 'item:open-cursor'),
         ...(target.openWith ?? []).map((app) => item(`Open with ${app.label}`, `item:open-app:${app.appId}`))

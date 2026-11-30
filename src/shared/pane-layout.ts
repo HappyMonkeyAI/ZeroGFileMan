@@ -4,12 +4,16 @@ export type WorkspaceLayout = 'split-v' | 'split-h';
 
 export type PaneSide = 'left' | 'right';
 
+/** What the right workspace slot shows. */
+export type RightSlot = 'browse' | 'preview' | 'closed';
+
 export type WorkspaceLayoutState = {
   layout: WorkspaceLayout;
   /** Which pane fills the workspace, if any. */
   maximized: PaneSide | null;
   /** Fraction for the first pane along the split axis (0.2–0.8). */
   ratio: number;
+  rightSlot: RightSlot;
 };
 
 export const DEFAULT_SPLIT_RATIO = 0.5;
@@ -29,6 +33,10 @@ export function isPaneSide(value: unknown): value is PaneSide {
   return value === 'left' || value === 'right';
 }
 
+export function isRightSlot(value: unknown): value is RightSlot {
+  return value === 'browse' || value === 'preview' || value === 'closed';
+}
+
 export function clampSplitRatio(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_SPLIT_RATIO;
   return Math.min(SPLIT_RATIO_MAX, Math.max(SPLIT_RATIO_MIN, value));
@@ -36,22 +44,25 @@ export function clampSplitRatio(value: number): number {
 
 export function parseWorkspaceLayoutState(raw: unknown): WorkspaceLayoutState {
   if (!raw || typeof raw !== 'object') {
-    return { layout: 'split-v', maximized: null, ratio: DEFAULT_SPLIT_RATIO };
+    return { layout: 'split-v', maximized: null, ratio: DEFAULT_SPLIT_RATIO, rightSlot: 'browse' };
   }
   const source = raw as Partial<WorkspaceLayoutState>;
+  const rightSlot = isRightSlot(source.rightSlot) ? source.rightSlot : 'browse';
   return {
     layout: isWorkspaceLayout(source.layout) ? source.layout : 'split-v',
-    maximized: isPaneSide(source.maximized) ? source.maximized : null,
-    ratio: clampSplitRatio(typeof source.ratio === 'number' ? source.ratio : DEFAULT_SPLIT_RATIO)
+    maximized:
+      rightSlot === 'closed' ? null : isPaneSide(source.maximized) ? source.maximized : null,
+    ratio: clampSplitRatio(typeof source.ratio === 'number' ? source.ratio : DEFAULT_SPLIT_RATIO),
+    rightSlot
   };
 }
 
-/** CSS grid template for the workspace (pane | gutter | pane), or single when maximized. */
+/** CSS grid template for the workspace (pane | gutter | pane), or single when maximized/closed. */
 export function workspaceGridTemplate(state: WorkspaceLayoutState): {
   columns: string;
   rows: string;
 } {
-  if (state.maximized) {
+  if (state.maximized || state.rightSlot === 'closed') {
     return { columns: '1fr', rows: '1fr' };
   }
   const a = `${(state.ratio * 100).toFixed(2)}%`;
@@ -66,6 +77,7 @@ export function toggleMaximize(
   state: WorkspaceLayoutState,
   side: PaneSide
 ): WorkspaceLayoutState {
+  if (state.rightSlot === 'closed') return { ...state, maximized: null };
   return {
     ...state,
     maximized: state.maximized === side ? null : side
@@ -77,4 +89,16 @@ export function setLayout(
   layout: WorkspaceLayout
 ): WorkspaceLayoutState {
   return { ...state, layout, maximized: null };
+}
+
+export function setRightSlot(
+  state: WorkspaceLayoutState,
+  slot: RightSlot
+): WorkspaceLayoutState {
+  return { ...state, rightSlot: slot, maximized: slot === 'closed' ? null : state.maximized };
+}
+
+/** May the active pane copy/move into the other pane? Only when the other is a listing. */
+export function otherPaneIsListing(active: PaneSide, rightSlot: RightSlot): boolean {
+  return active === 'left' ? rightSlot === 'browse' : true;
 }

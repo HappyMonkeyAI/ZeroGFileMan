@@ -18,6 +18,9 @@ Local dual-pane file browser for developers with push-to-talk **Navigate** and *
 | M8 | Action jewel: copy path / copy / cut / paste / delete / rename / new folder / open / notepad / cursor / terminal / reveal / refresh |
 | M9 | Favorites jump (Home / Documents / development when present); add/remove; persist in userData |
 | M10 | `typecheck`, unit tests, and `build` pass |
+| M11 | Right pane closes (left fills the window) and reopens as a listing or a preview |
+| M12 | Right pane previews images, text, Markdown (sanitized) and source code; HTML shows as source |
+| M13 | Copy/move-to-other and cross-pane drops are disabled with a hint when the other pane is not a listing |
 
 ## Voice modes
 

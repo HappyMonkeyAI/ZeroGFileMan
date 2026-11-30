@@ -22,3 +22,23 @@ export function storeWorkspaceLayout(state: WorkspaceLayoutState): void {
     /* ignore */
   }
 }
+
+const PREVIEW_PATH_KEY = 'zerogfileman.preview-path';
+
+export function loadStoredPreviewPath(): string | null {
+  try {
+    const raw = localStorage.getItem(PREVIEW_PATH_KEY);
+    return raw && raw.length <= 4096 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeStoredPreviewPath(path: string | null): void {
+  try {
+    if (path) localStorage.setItem(PREVIEW_PATH_KEY, path);
+    else localStorage.removeItem(PREVIEW_PATH_KEY);
+  } catch {
+    /* ignore */
+  }
+}
