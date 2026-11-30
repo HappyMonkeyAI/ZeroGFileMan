@@ -1970,16 +1970,13 @@ function App() {
         }
         if (left) {
           const name = primarySelected(left.selected);
-          const entry = name ? left.entries.find((item) => item.name === name) : undefined;
-          if (name && entry) {
-            updatePreviewTarget({
-              path: joinLocal(left.path, name),
-              name,
-              size: entry.size,
-              modified: entry.modified
-            });
+          if (name && left.entries.some((item) => item.name === name)) {
+            updatePreviewTarget(previewTargetFor(left, name));
+            return;
           }
         }
+        // No usable seed: clear rather than leaving a stale target behind.
+        updatePreviewTarget(null);
       }
     },
     [active, left, updatePreviewTarget, updateWorkspaceLayout, workspaceLayout]
@@ -2731,7 +2728,7 @@ function App() {
           <div className="tool-group">
             <ToolButton icon="copy" label="Copy" title="Copy to clipboard" tone="violet" disabled={!activeListingPane()} onClick={() => cmds()?.copy()} />
             <ToolButton icon="cut" label="Cut" title="Cut to clipboard" tone="ok" disabled={!activeListingPane()} onClick={() => cmds()?.cut()} />
-            <ToolButton icon="clipboard" label="Paste" title="Paste" disabled={!clipboard} onClick={() => cmds()?.paste()} />
+            <ToolButton icon="clipboard" label="Paste" title="Paste" disabled={!clipboard || !activeListingPane()} onClick={() => cmds()?.paste()} />
             <ToolButton icon="send-right" label="Copy →" hint="F5" title="Copy selection to other pane" tone="violet" disabled={!activeListingPane() || !otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.copyToOther()} />
             <ToolButton icon="arrow-down" label="Move →" hint="F6" title="Move selection to other pane" tone="ok" disabled={!activeListingPane() || !otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.moveToOther()} />
             <ToolButton icon="path" label="Copy Path" title="Copy path" tone="sky" onClick={() => cmds()?.copyPath()} />
@@ -2816,16 +2813,19 @@ function App() {
             <ToolButton
               icon="split-v"
               title="Side by side"
+              disabled={workspaceLayout.rightSlot === 'closed'}
               onClick={() => updateWorkspaceLayout(setLayout(workspaceLayout, 'split-v'))}
             />
             <ToolButton
               icon="split-h"
               title="Stacked"
+              disabled={workspaceLayout.rightSlot === 'closed'}
               onClick={() => updateWorkspaceLayout(setLayout(workspaceLayout, 'split-h'))}
             />
             <ToolButton
               icon={workspaceLayout.maximized ? 'restore' : 'maximize'}
               title={workspaceLayout.maximized ? 'Restore split' : 'Maximize active pane'}
+              disabled={workspaceLayout.rightSlot === 'closed'}
               onClick={() => updateWorkspaceLayout(toggleMaximize(workspaceLayout, active))}
             />
           </div>

@@ -19,14 +19,15 @@ launching an external app for a glance.
    multi-selection).
 3. One IPC channel, `fs:preview`, classifies, validates and reads in main and
    returns a discriminated payload. Caps live only in main: 32 MiB images at a
-   4096 px decode edge, 1 MiB text with a truncation flag, NUL-byte binary
-   sniff, regular files only, symlinks refused.
+   4096 px display edge, plus a pre-decode pixel bound (40 MP) on the
+   synchronous decode fallback, 1 MiB text with a truncation flag, NUL-byte
+   binary sniff, regular files only, symlinks refused.
 4. Markdown renders with `react-markdown` + `remark-gfm` and no raw HTML.
    HTML/XML files are shown as source. Remote images stay blocked by CSP.
    Markdown links open through `shell:openUrl`, which accepts only http(s).
 5. When the opposing pane is not a listing, F5/F6, Copy→/Move→, cross-pane
-   drops and the context-menu transfer items are disabled with a transcript
-   hint. No retargeting into an invisible folder.
+   drops and the context-menu transfer items are disabled. No retargeting into
+   an invisible folder.
 
 ## Consequences
 

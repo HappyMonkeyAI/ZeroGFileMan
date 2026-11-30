@@ -40,14 +40,15 @@ async function readText(
   modified: string | undefined,
   kind: 'text' | 'markdown' | 'code'
 ): Promise<PreviewResult> {
-  const limit = Math.min(size, PREVIEW_TEXT_MAX_BYTES);
+  // One byte past the cap is enough to tell truncated from complete.
+  const limit = Math.min(size, PREVIEW_TEXT_MAX_BYTES + 1);
   const handle = await open(target, 'r');
   try {
     const buffer = Buffer.alloc(limit);
     // A single pread may return fewer than `limit` bytes (short read), and a
-    // short read would otherwise pass as a complete document because
-    // `truncated` is derived from the stat size. Accumulate until the cap or
-    // EOF, advancing the position by what we actually got.
+    // short read would otherwise pass as a complete document. Accumulate until
+    // the cap or EOF, advancing the position by what we actually got; the
+    // truncation flag then follows the bytes read, not the stat size.
     let total = 0;
     while (total < limit) {
       const { bytesRead } = await handle.read(buffer, total, limit - total, total);
@@ -58,7 +59,7 @@ async function readText(
     if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
       return unsupported(target, name, size, 'binary', modified);
     }
-    const text = new TextDecoder('utf-8').decode(bytes);
+    const text = new TextDecoder('utf-8').decode(bytes.subarray(0, PREVIEW_TEXT_MAX_BYTES));
     return {
       kind,
       path: target,
@@ -66,7 +67,7 @@ async function readText(
       size,
       modified,
       text,
-      truncated: size > PREVIEW_TEXT_MAX_BYTES
+      truncated: total > PREVIEW_TEXT_MAX_BYTES
     };
   } finally {
     await handle.close();

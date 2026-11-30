@@ -146,7 +146,10 @@ Behaviour:
 3. Classify with `previewKindFor(name, 'file')`.
 4. Image → decode through the shared Electron image helper at
    `PREVIEW_IMAGE_MAX_EDGE`. Listings keep their existing 512 px cap. Decode failure →
-   `unsupported/decode-failed`; over cap → `unsupported/too-large`.
+   `unsupported/decode-failed`; over cap → `unsupported/too-large`. The synchronous
+   `createFromPath` fallback probes the image header first and refuses images over 40 MP
+   (`IMAGE_FALLBACK_MAX_PIXELS`) or with unreadable headers, returning
+   `unsupported/decode-failed`.
 5. Text-like → read at most `PREVIEW_TEXT_MAX_BYTES` + 1 byte to detect truncation.
    If the first 8 KiB contains a NUL byte → `unsupported/binary`. Strip a UTF-8 BOM,
    decode with `TextDecoder('utf-8')` (non-fatal replacement). Permission/IO errors

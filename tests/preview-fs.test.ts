@@ -47,6 +47,15 @@ describe('readPreview', () => {
     expect(result.text.length).toBe(PREVIEW_TEXT_MAX_BYTES);
   });
 
+  it('reads a file exactly at the cap without reporting truncation', async () => {
+    const file = join(root, 'exact.txt');
+    writeFileSync(file, Buffer.alloc(PREVIEW_TEXT_MAX_BYTES, 0x61));
+    const result = await readPreview(file, deps);
+    if (result.kind !== 'text') throw new Error('expected text');
+    expect(result.truncated).toBe(false);
+    expect(result.text.length).toBe(PREVIEW_TEXT_MAX_BYTES);
+  });
+
   it('refuses binary content', async () => {
     const file = join(root, 'blob.log');
     writeFileSync(file, Buffer.from([0x41, 0x00, 0x42]));

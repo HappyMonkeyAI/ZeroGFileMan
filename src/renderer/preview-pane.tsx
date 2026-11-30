@@ -39,6 +39,9 @@ export function PreviewPane(props: {
 }) {
   const { target, active, onActivate, onOpen, onBrowseFolder, onClose } = props;
   const path = target?.path ?? null;
+  // Re-selecting the same path must re-read (it may have changed on disk), so
+  // the effect keys on the file's identity plus its metadata, not just `path`.
+  const key = target ? `${target.path}\u0000${target.size}\u0000${target.modified ?? ''}` : null;
   const [result, setResult] = useState<PreviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,7 +52,7 @@ export function PreviewPane(props: {
     // Invalidate any in-flight response before the early return so a target
     // cleared mid-fetch cannot be repopulated by the stale reply.
     const current = ++seq.current;
-    if (!path) {
+    if (!key || !path) {
       setResult(null);
       setError(null);
       setLoading(false);
@@ -73,7 +76,7 @@ export function PreviewPane(props: {
         setError(describeError(reason));
         setLoading(false);
       });
-  }, [path, attempt]);
+  }, [key, attempt]);
 
   const name = result?.name ?? target?.name ?? '';
   const size = result?.size ?? target?.size ?? 0;
@@ -132,7 +135,9 @@ export function PreviewPane(props: {
                     rel="noreferrer"
                     onClick={(event) => {
                       event.preventDefault();
-                      void window.fileman.openExternalUrl(href);
+                      void window.fileman
+                        .openExternalUrl(href)
+                        .catch(() => setError('Could not open that link.'));
                     }}
                   >
                     {children}

@@ -1,6 +1,7 @@
-import { lstat } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import { nativeImage, type NativeImage } from 'electron';
 import { isThumbnailCandidate, THUMBNAIL_MAX_BYTES } from '../shared/listing-view.js';
+import { IMAGE_FALLBACK_MAX_PIXELS, probeImageDimensions } from './image-dims.js';
 import { resolveLocalPath } from './local-fs.js';
 
 export type ThumbnailResult = {
@@ -11,11 +12,34 @@ export type ThumbnailResult = {
 
 export type DecodedImage = ThumbnailResult;
 
+const HEADER_PROBE_BYTES = 65_536;
+
+/** Read a file's leading bytes so the header can be probed before decoding. */
+async function readHeader(target: string): Promise<Uint8Array | null> {
+  let handle;
+  try {
+    handle = await open(target, 'r');
+    const buffer = Buffer.alloc(HEADER_PROBE_BYTES);
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    return buffer.subarray(0, total);
+  } catch {
+    return null;
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+  }
+}
+
 /**
  * Ask the OS thumbnailer first (Windows shell / macOS Quick Look): it runs off
  * the main thread and reuses the system thumbnail cache. Linux has no such
  * API, and the OS may have no handler for a format, so fall back to a full
- * decode — synchronous, but bounded by the caller's size cap.
+ * decode — synchronous and at full resolution, so the header is probed first
+ * and images over `IMAGE_FALLBACK_MAX_PIXELS` are refused rather than decoded.
  */
 async function decode(target: string, edge: number): Promise<NativeImage | null> {
   if (process.platform === 'win32' || process.platform === 'darwin') {
@@ -26,6 +50,9 @@ async function decode(target: string, edge: number): Promise<NativeImage | null>
       /* no OS thumbnail for this file — decode it ourselves */
     }
   }
+  const header = await readHeader(target);
+  const size = header ? probeImageDimensions(header) : null;
+  if (!size || size.width * size.height > IMAGE_FALLBACK_MAX_PIXELS) return null;
   return nativeImage.createFromPath(target);
 }
 
