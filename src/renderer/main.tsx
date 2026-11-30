@@ -1894,6 +1894,12 @@ function looksLikeAbsolutePath(query: string): boolean {
   return false;
 }
 
+/** Single seeding rule for a preview target, so every writer agrees on size/modified. */
+function previewTargetFor(pane: PaneState, name: string): PreviewTarget {
+  const entry = pane.entries.find((item) => item.name === name);
+  return { path: joinLocal(pane.path, name), name, size: entry?.size ?? 0, modified: entry?.modified };
+}
+
 function App() {
   const [left, setLeft] = useState<PaneState | null>(null);
   const [right, setRight] = useState<PaneState | null>(null);
@@ -1940,6 +1946,7 @@ function App() {
   const workspaceRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{ start: number; ratio: number; vertical: boolean } | null>(null);
   const transcriptResizeRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  const followPreviewRef = useRef<string | null>(null);
 
   const updateWorkspaceLayout = useCallback((next: WorkspaceLayoutState) => {
     setWorkspaceLayout(next);
@@ -1952,19 +1959,25 @@ function App() {
   }, []);
 
   const setSlot = useCallback(
-    (slot: RightSlot) => {
+    (slot: RightSlot, target?: PreviewTarget | null) => {
       updateWorkspaceLayout(setRightSlot(workspaceLayout, slot));
       if (slot === 'closed' && active === 'right') setActive('left');
-      if (slot === 'preview' && left) {
-        const name = primarySelected(left.selected);
-        const entry = name ? left.entries.find((item) => item.name === name) : undefined;
-        if (name && entry) {
-          updatePreviewTarget({
-            path: joinLocal(left.path, name),
-            name,
-            size: entry.size,
-            modified: entry.modified
-          });
+      if (slot === 'preview') {
+        if (target !== undefined) {
+          updatePreviewTarget(target);
+          return;
+        }
+        if (left) {
+          const name = primarySelected(left.selected);
+          const entry = name ? left.entries.find((item) => item.name === name) : undefined;
+          if (name && entry) {
+            updatePreviewTarget({
+              path: joinLocal(left.path, name),
+              name,
+              size: entry.size,
+              modified: entry.modified
+            });
+          }
         }
       }
     },
@@ -2334,11 +2347,19 @@ function App() {
       }
       if (event.key === 'F5') {
         event.preventDefault();
+        if (!activeListingPane()) {
+          pushLog('No listing pane is active.');
+          return;
+        }
         c?.copyToOther();
         return;
       }
       if (event.key === 'F6') {
         event.preventDefault();
+        if (!activeListingPane()) {
+          pushLog('No listing pane is active.');
+          return;
+        }
         c?.moveToOther();
         return;
       }
@@ -2359,20 +2380,29 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, addCurrentFavorite, focusJump, workspaceLayout.rightSlot]);
+  }, [active, activeListingPane, addCurrentFavorite, focusJump, pushLog, workspaceLayout.rightSlot]);
 
   useEffect(() => {
-    if (workspaceLayout.rightSlot !== 'preview' || !left) return;
+    if (workspaceLayout.rightSlot !== 'preview' || !left) {
+      followPreviewRef.current = null;
+      return;
+    }
     const name = primarySelected(left.selected);
-    if (!name) return;
+    if (!name) {
+      followPreviewRef.current = null;
+      return;
+    }
     const entry = left.entries.find((item) => item.name === name);
+    const sig = `${left.path}\u0000${name}\u0000${entry?.size ?? 0}\u0000${entry?.modified ?? ''}\u0000${left.entries.length}`;
+    if (sig === followPreviewRef.current) return;
+    if (followPreviewRef.current === null) {
+      // Slot entry: setSlot already chose the target, so record and let it stand.
+      followPreviewRef.current = sig;
+      return;
+    }
+    followPreviewRef.current = sig;
     const timer = window.setTimeout(() => {
-      updatePreviewTarget({
-        path: joinLocal(left.path, name),
-        name,
-        size: entry?.size ?? 0,
-        modified: entry?.modified
-      });
+      updatePreviewTarget(previewTargetFor(left, name));
     }, 180);
     return () => window.clearTimeout(timer);
   }, [left?.entries, left?.path, left?.selected, updatePreviewTarget, workspaceLayout.rightSlot]);
@@ -2464,16 +2494,7 @@ function App() {
         case 'item:preview': {
           const pane = activeListingPane();
           const name = pane ? primarySelected(pane.selected) : null;
-          const entry = name && pane ? pane.entries.find((item) => item.name === name) : undefined;
-          if (pane && name) {
-            updatePreviewTarget({
-              path: joinLocal(pane.path, name),
-              name,
-              size: entry?.size ?? 0,
-              modified: entry?.modified
-            });
-            setSlot('preview');
-          }
+          if (pane && name) setSlot('preview', previewTargetFor(pane, name));
           break;
         }
         case 'item:copy-path':
@@ -2521,8 +2542,7 @@ function App() {
     focusJump,
     launchApp,
     pushLog,
-    setSlot,
-    updatePreviewTarget
+    setSlot
   ]);
 
   const runGlobalJump = async () => {
@@ -2713,8 +2733,8 @@ function App() {
             <ToolButton icon="copy" label="Copy" title="Copy to clipboard" tone="violet" disabled={!activeListingPane()} onClick={() => cmds()?.copy()} />
             <ToolButton icon="cut" label="Cut" title="Cut to clipboard" tone="ok" disabled={!activeListingPane()} onClick={() => cmds()?.cut()} />
             <ToolButton icon="clipboard" label="Paste" title="Paste" disabled={!clipboard} onClick={() => cmds()?.paste()} />
-            <ToolButton icon="send-right" label="Copy →" hint="F5" title="Copy selection to other pane" tone="violet" disabled={!otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.copyToOther()} />
-            <ToolButton icon="arrow-down" label="Move →" hint="F6" title="Move selection to other pane" tone="ok" disabled={!otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.moveToOther()} />
+            <ToolButton icon="send-right" label="Copy →" hint="F5" title="Copy selection to other pane" tone="violet" disabled={!activeListingPane() || !otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.copyToOther()} />
+            <ToolButton icon="arrow-down" label="Move →" hint="F6" title="Move selection to other pane" tone="ok" disabled={!activeListingPane() || !otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.moveToOther()} />
             <ToolButton icon="path" label="Copy Path" title="Copy path" tone="sky" onClick={() => cmds()?.copyPath()} />
           </div>
           <div className="tool-group">
