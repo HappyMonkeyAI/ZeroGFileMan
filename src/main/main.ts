@@ -36,8 +36,10 @@ import {
   resolveLocalPath,
   searchLocalShallow
 } from './local-fs.js';
+import { readPreview } from './preview-fs.js';
 import { defaultSecretsPath, SecretStore, SPEECH_API_KEY } from './secret-store.js';
 import { spawnDetached } from './safe-spawn.js';
+import { safeExternalUrl } from '../shared/open-url.js';
 import { openSystemTerminal, openTerminalForPath } from './terminal-launch.js';
 import { readThumbnail } from './thumbnails.js';
 import type { FileEntry, SpeechApiKeyStatus } from '../shared/types.js';
@@ -169,6 +171,7 @@ handle('fs:search', (_e, path: unknown, maxDepth?: unknown) =>
 handle('fs:thumbnail', (_e, path: unknown, maxEdge?: unknown) =>
   readThumbnail(path, typeof maxEdge === 'number' ? maxEdge : 256)
 );
+handle('fs:preview', (_e, path: unknown) => readPreview(path));
 handle('fs:mkdir', (_e, path: unknown) => createLocalDirectory(String(path)));
 handle('fs:create-file', (_e, path: unknown, content?: unknown) =>
   createLocalFile(String(path), typeof content === 'string' ? content : '')
@@ -196,6 +199,11 @@ handle('shell:openPath', async (_e, path: unknown) => {
 });
 handle('shell:showItem', (_e, path: unknown) => {
   shell.showItemInFolder(resolveLocalPath(path));
+});
+handle('shell:openUrl', async (_e, url: unknown) => {
+  const safe = safeExternalUrl(url);
+  if (!safe) throw new Error('Only web links can be opened.');
+  await shell.openExternal(safe);
 });
 handle('shell:openWith', async (_e, path: unknown, appName: unknown) => {
   const target = resolveLocalPath(path);

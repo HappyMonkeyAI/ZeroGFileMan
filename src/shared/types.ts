@@ -4,9 +4,11 @@ import type { DetectedApp } from './file-apps.js';
 import type { ServerTranscriptionInput } from './speech-server.js';
 import type { TerminalLauncher } from './terminal-launcher.js';
 import type { UpdateState } from './update.js';
+import type { PreviewKind, PreviewResult, PreviewTarget } from './preview.js';
 
 export type { Favorite };
 export type { TerminalLauncher, TerminalPrefs } from './terminal-launcher.js';
+export type { PreviewKind, PreviewResult, PreviewTarget };
 
 export interface FileEntry {
   name: string;
@@ -77,6 +79,8 @@ export interface FileManApi {
   listLocalDirectory(path?: string): Promise<DirectoryListing>;
   searchLocalShallow(path: string, maxDepth?: number): Promise<SearchHit[]>;
   readThumbnail(path: string, maxEdge?: number): Promise<ThumbnailResult | null>;
+  /** Bounded, read-only preview payload (image / text / unsupported). */
+  previewFile(path: string): Promise<PreviewResult>;
   createLocalDirectory(path: string): Promise<void>;
   createLocalFile(path: string, content?: string): Promise<void>;
   renameLocalEntry(from: string, to: string): Promise<void>;
@@ -93,6 +97,8 @@ export interface FileManApi {
   copyText(text: string): Promise<void>;
   openPath(path: string): Promise<void>;
   showItemInFolder(path: string): Promise<void>;
+  /** Open an http(s) link from previewed Markdown in the system browser. */
+  openExternalUrl(url: string): Promise<void>;
   openWith(path: string, app: OpenWithApp | string): Promise<void>;
   /** Scan the development store for apps that declare file associations. */
   detectFileApps(root?: string): Promise<DetectedApp[]>;
