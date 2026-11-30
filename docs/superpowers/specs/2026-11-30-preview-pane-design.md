@@ -92,7 +92,6 @@ export type PreviewKind = 'image' | 'text' | 'markdown' | 'code' | 'unsupported'
 
 export function previewKindFor(
   name: string,
-  size: number,
   kind: 'file' | 'directory' | 'symlink'
 ): PreviewKind;
 ```
@@ -144,7 +143,7 @@ Behaviour:
 1. `resolveLocalPath(path)` — absolute-path rule applies; invalid input **rejects**.
 2. `lstat`; `ENOENT` → `unsupported/not-found`; directory → `unsupported/folder`;
    symlink → `unsupported/symlink` (no follow-through in v1).
-3. Classify with `previewKindFor(name, size, 'file')`.
+3. Classify with `previewKindFor(name, 'file')`.
 4. Image → decode through the shared Electron image helper at
    `PREVIEW_IMAGE_MAX_EDGE`. Listings keep their existing 512 px cap. Decode failure →
    `unsupported/decode-failed`; over cap → `unsupported/too-large`.
