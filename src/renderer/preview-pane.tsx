@@ -102,7 +102,7 @@ export function PreviewPane(props: {
     body = (
       <div className="preview-error">
         <p>{REASONS[result.reason]}</p>
-        {result.reason !== 'folder' && result.reason !== 'not-found' ? (
+        {result.reason !== 'folder' && result.reason !== 'not-found' && result.reason !== 'symlink' ? (
           <button type="button" className="pill" onClick={() => onOpen(result.path)}>
             Open
           </button>
