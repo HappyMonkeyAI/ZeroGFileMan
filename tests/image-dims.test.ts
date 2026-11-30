@@ -53,6 +53,29 @@ function jpeg(width: number, height: number): Uint8Array {
   return bytes;
 }
 
+/**
+ * SOI, APP1 chunks totalling ~70 KiB (a segment length field is 16-bit, so real
+ * ICC/EXIF/XMP blobs arrive as several chunks), then an SOF0 frame header.
+ */
+function jpegWithLargeApp1(width: number, height: number): Uint8Array {
+  const payloadLengths = [65_533, 5000];
+  const sofAt = payloadLengths.reduce((at, n) => at + 4 + n, 2);
+  const bytes = new Uint8Array(sofAt + 19);
+  bytes.set([0xff, 0xd8], 0);
+  let at = 2;
+  for (const payloadLength of payloadLengths) {
+    bytes.set([0xff, 0xe1], at);
+    be16(bytes, at + 2, payloadLength + 2);
+    at += 4 + payloadLength;
+  }
+  bytes.set([0xff, 0xc0], sofAt);
+  be16(bytes, sofAt + 2, 0x0011);
+  bytes[sofAt + 4] = 0x08;
+  be16(bytes, sofAt + 5, height);
+  be16(bytes, sofAt + 7, width);
+  return bytes;
+}
+
 function gif(width: number, height: number): Uint8Array {
   const bytes = new Uint8Array(10);
   bytes.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61], 0);
@@ -119,6 +142,10 @@ describe('probeImageDimensions', () => {
 
   it('reads JPEG dimensions from an SOF segment', () => {
     expect(probeImageDimensions(jpeg(1920, 1080))).toEqual({ width: 1920, height: 1080 });
+  });
+
+  it('reads JPEG dimensions from an SOF segment past a large APP1 block', () => {
+    expect(probeImageDimensions(jpegWithLargeApp1(640, 480))).toEqual({ width: 640, height: 480 });
   });
 
   it('skips fill bytes and standalone JPEG markers', () => {

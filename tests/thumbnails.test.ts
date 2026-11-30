@@ -40,6 +40,29 @@ function pngHeader(width: number, height: number): Buffer {
   return bytes;
 }
 
+/**
+ * SOI, then APP1 chunks totalling ~70 KiB (a segment length field is 16-bit, so
+ * real ICC/EXIF/XMP blobs arrive as several chunks), then an SOF0 frame header —
+ * the SOF marker therefore sits well past a 64 KiB header window.
+ */
+function jpegHeaderBeyond64KiB(width = 640, height = 480): Buffer {
+  const parts: Buffer[] = [Buffer.from([0xff, 0xd8])];
+  for (const payloadLength of [65_533, 5000]) {
+    const header = Buffer.alloc(4);
+    header.set([0xff, 0xe1], 0);
+    header.writeUInt16BE(payloadLength + 2, 2);
+    parts.push(header, Buffer.alloc(payloadLength));
+  }
+  const sof = Buffer.alloc(19);
+  sof.set([0xff, 0xc0], 0);
+  sof.writeUInt16BE(0x0011, 2);
+  sof[4] = 0x08;
+  sof.writeUInt16BE(height, 5);
+  sof.writeUInt16BE(width, 7);
+  parts.push(sof);
+  return Buffer.concat(parts);
+}
+
 let root: string;
 
 beforeEach(() => {
@@ -59,6 +82,15 @@ describe('decodeImage', () => {
     writeFileSync(file, pngHeader(10, 10));
     const result = await decodeImage(file, 64);
     expect(result).toMatchObject({ dataUrl: 'data:image/png;base64,AAAA', width: 10, height: 10 });
+    expect(createFromPath).toHaveBeenCalledTimes(1);
+    expect(createFromPath).toHaveBeenCalledWith(file);
+  });
+
+  it('decodes a JPEG whose SOF marker sits beyond a 64 KiB header window', async () => {
+    const file = join(root, 'large-app1.jpg');
+    writeFileSync(file, jpegHeaderBeyond64KiB(640, 480));
+    const result = await decodeImage(file, 64);
+    expect(result).toMatchObject({ dataUrl: 'data:image/png;base64,AAAA' });
     expect(createFromPath).toHaveBeenCalledTimes(1);
     expect(createFromPath).toHaveBeenCalledWith(file);
   });

@@ -12,14 +12,19 @@ export type ThumbnailResult = {
 
 export type DecodedImage = ThumbnailResult;
 
-const HEADER_PROBE_BYTES = 65_536;
+/**
+ * Bytes read for the pre-decode header probe. JPEGs routinely carry 100 KB+ of
+ * ICC/EXIF/XMP APPn segments before the SOF marker, so a smaller window would
+ * reject files the synchronous fallback can actually decode.
+ */
+const IMAGE_HEADER_PROBE_BYTES = 1024 * 1024;
 
 /** Read a file's leading bytes so the header can be probed before decoding. */
 async function readHeader(target: string): Promise<Uint8Array | null> {
   let handle;
   try {
     handle = await open(target, 'r');
-    const buffer = Buffer.alloc(HEADER_PROBE_BYTES);
+    const buffer = Buffer.alloc(IMAGE_HEADER_PROBE_BYTES);
     let total = 0;
     while (total < buffer.length) {
       const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total);
