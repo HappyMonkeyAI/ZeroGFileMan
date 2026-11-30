@@ -27,6 +27,7 @@ Repo: [HappyMonkeyAI/ZeroGFileMan](https://github.com/HappyMonkeyAI/ZeroGFileMan
 | D15 | Split layouts | Side-by-side / stacked + maximize; draggable gutter |
 | D16 | Terminal launcher pref | System / ZeroG Term / custom command from Settings |
 | D17 | App updates | Consent-based GitHub release checks; NSIS installs, portable notifies |
+| D18 | Closable right slot + file preview | P3.7 preview pane; F5/F6 guard |
 
 ## Near-term (ordered)
 
@@ -70,6 +71,7 @@ Repo: [HappyMonkeyAI/ZeroGFileMan](https://github.com/HappyMonkeyAI/ZeroGFileMan
 | P3.4 | Column sort | Name / size / modified click-to-sort; persist per pane | done |
 | P3.5 | Listing view modes | Explorer-style **Details** / **Icons** / **Thumbnails**; per-pane toolbar; **Ctrl+wheel** zooms icon/thumbnail size | done |
 | P3.6 | Drive picker | Dropdown next to drive letter in pane path; lists mounted Windows roots | done |
+| P3.7 | Right-slot preview | Close/reopen; images, text, Markdown, code; bounded IPC caps | done |
 
 ### P4 — Packaging & polish
 

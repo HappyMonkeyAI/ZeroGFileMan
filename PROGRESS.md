@@ -33,6 +33,7 @@ Open check: builtin Whisper model download under the narrowed CSP `connect-src` 
 - In-app name dialog replaces `window.prompt` (Electron never implements it): New Folder, New File type/name, Rename (F2) and favorite naming now work in both panes; inline validation, Esc/Cancel aborts, new folders land selected
 - Explorer-style drag-drop inside and between panes: drag = move, Ctrl = copy, Shift = force move, cross-drive defaults to copy; targets are folder rows/tiles, pane background, ".." and breadcrumbs; whole-selection drag; both panes refresh and the transcript logs each op; same-folder moves and drops into a folder's own subtree are no-ops
 - Name dialog + drag-drop rules covered by 24 new tests (188 total); `npm run ci` passes; verified in a real hidden Electron window against a temp filesystem: 14/14 UI checks (dialog in the right pane, invalid-name error, Esc cancel, F2 rename, cross-pane move, Ctrl copy, folder-row drop, same-folder no-op)
+- Closable right slot with a read-only preview: images, text, Markdown (no raw HTML) and source code follow the left selection through one bounded `fs:preview` channel (32 MiB image / 1 MiB text caps, binary sniff, symlinks refused); HTML shows as source; F5/F6 and cross-pane drops disable when the peer isn't a listing
 
 ## Next
 
