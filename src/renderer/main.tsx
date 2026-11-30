@@ -1947,6 +1947,7 @@ function App() {
   const dragRef = useRef<{ start: number; ratio: number; vertical: boolean } | null>(null);
   const transcriptResizeRef = useRef<{ startY: number; startHeight: number } | null>(null);
   const followPreviewRef = useRef<string | null>(null);
+  const prevRightSlotRef = useRef<RightSlot>(workspaceLayout.rightSlot);
 
   const updateWorkspaceLayout = useCallback((next: WorkspaceLayoutState) => {
     setWorkspaceLayout(next);
@@ -2383,24 +2384,22 @@ function App() {
   }, [active, activeListingPane, addCurrentFavorite, focusJump, pushLog, workspaceLayout.rightSlot]);
 
   useEffect(() => {
+    const justOpened = prevRightSlotRef.current !== 'preview' && workspaceLayout.rightSlot === 'preview';
+    prevRightSlotRef.current = workspaceLayout.rightSlot;
     if (workspaceLayout.rightSlot !== 'preview' || !left) {
       followPreviewRef.current = null;
       return;
     }
     const name = primarySelected(left.selected);
-    if (!name) {
-      followPreviewRef.current = null;
-      return;
-    }
+    if (!name) return;
     const entry = left.entries.find((item) => item.name === name);
     const sig = `${left.path}\u0000${name}\u0000${entry?.size ?? 0}\u0000${entry?.modified ?? ''}\u0000${left.entries.length}`;
     if (sig === followPreviewRef.current) return;
-    if (followPreviewRef.current === null) {
+    followPreviewRef.current = sig;
+    if (justOpened) {
       // Slot entry: setSlot already chose the target, so record and let it stand.
-      followPreviewRef.current = sig;
       return;
     }
-    followPreviewRef.current = sig;
     const timer = window.setTimeout(() => {
       updatePreviewTarget(previewTargetFor(left, name));
     }, 180);
