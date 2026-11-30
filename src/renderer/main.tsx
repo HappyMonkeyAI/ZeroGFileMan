@@ -88,11 +88,15 @@ import {
 } from '../shared/pane-selection.js';
 import {
   clampSplitRatio,
+  otherPaneIsListing,
   setLayout,
+  setRightSlot,
   toggleMaximize,
   workspaceGridTemplate,
+  type RightSlot,
   type WorkspaceLayoutState
 } from '../shared/pane-layout.js';
+import type { PreviewTarget } from '../shared/preview.js';
 import {
   clampTranscriptHeight,
   effectiveTranscriptHeight,
@@ -109,8 +113,14 @@ import type {
 import { shouldPrompt, type UpdateState } from '../shared/update.js';
 import { shouldStopJewelOnRelease } from '../shared/voice-jewel.js';
 import { Icon } from './icons.js';
-import { loadStoredWorkspaceLayout, storeWorkspaceLayout } from './layout-prefs.js';
+import {
+  loadStoredPreviewPath,
+  loadStoredWorkspaceLayout,
+  storeStoredPreviewPath,
+  storeWorkspaceLayout
+} from './layout-prefs.js';
 import { loadStoredListingPrefs, storePaneListingPrefs } from './listing-prefs.js';
+import { PreviewPane } from './preview-pane.js';
 import { SpeechClient, type SpeechWorker } from './speech.js';
 import {
   describeDownload,
@@ -424,7 +434,12 @@ function FilePane(props: {
   terminalPrefs: TerminalPrefs;
   demoText: string;
   clipboard: FileClip | null;
-  otherPath: string;
+  otherPath: string | null;
+  slotControls?: {
+    mode: 'browse' | 'preview';
+    onSelect: (mode: 'browse' | 'preview') => void;
+    onClose: () => void;
+  };
   onActivate: () => void;
   onChange: (next: PaneState) => void;
   onLog: (message: string) => void;
@@ -448,6 +463,7 @@ function FilePane(props: {
     demoText,
     clipboard,
     otherPath,
+    slotControls,
     onActivate,
     onChange,
     onLog,
@@ -469,7 +485,7 @@ function FilePane(props: {
         .showContextMenu({
           kind,
           canPaste: Boolean(clipboard),
-          canTransfer: otherPath !== pane.path,
+          canTransfer: otherPath !== null && otherPath !== pane.path,
           ...(openWith.length ? { openWith } : {})
         })
         .catch((error: unknown) => onLog(`Context menu failed: ${describeError(error)}`));
@@ -696,6 +712,10 @@ function FilePane(props: {
 
   const transferToOther = useCallback(
     async (mode: 'copy' | 'move') => {
+      if (!otherPath) {
+        onLog('Target pane is not a listing.');
+        return;
+      }
       const items = requireSelections();
       if (!items) return;
       if (otherPath === pane.path) {
@@ -1554,6 +1574,39 @@ function FilePane(props: {
             >
               <Icon name="terminal" />
             </button>
+            {slotControls ? (
+              <div className="slot-modes" role="group" aria-label="Right pane mode">
+                <button
+                  type="button"
+                  className={`pill${slotControls.mode === 'browse' ? ' lit' : ''}`}
+                  title="Right pane: folder listing"
+                  aria-label="Right pane folder listing"
+                  aria-pressed={slotControls.mode === 'browse'}
+                  onClick={() => slotControls.onSelect('browse')}
+                >
+                  <Icon name="folder" />
+                </button>
+                <button
+                  type="button"
+                  className={`pill${slotControls.mode === 'preview' ? ' lit' : ''}`}
+                  title="Right pane: file preview"
+                  aria-label="Right pane file preview"
+                  aria-pressed={slotControls.mode === 'preview'}
+                  onClick={() => slotControls.onSelect('preview')}
+                >
+                  <Icon name="image" />
+                </button>
+                <button
+                  type="button"
+                  className="pill"
+                  title="Close right pane"
+                  aria-label="Close right pane"
+                  onClick={slotControls.onClose}
+                >
+                  <Icon name="x" />
+                </button>
+              </div>
+            ) : null}
             <button
               type="button"
               className={`pill${maximized ? ' lit' : ''}`}
@@ -1864,6 +1917,10 @@ function App() {
   const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutState>(() =>
     loadStoredWorkspaceLayout()
   );
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(() => {
+    const path = loadStoredPreviewPath();
+    return path ? { path, name: baseName(path), size: 0 } : null;
+  });
   const [transcriptDrawer, setTranscriptDrawer] = useState<TranscriptDrawerState>(() =>
     loadStoredTranscriptDrawer()
   );
@@ -1888,6 +1945,31 @@ function App() {
     setWorkspaceLayout(next);
     storeWorkspaceLayout(next);
   }, []);
+
+  const updatePreviewTarget = useCallback((target: PreviewTarget | null) => {
+    setPreviewTarget(target);
+    storeStoredPreviewPath(target?.path ?? null);
+  }, []);
+
+  const setSlot = useCallback(
+    (slot: RightSlot) => {
+      updateWorkspaceLayout(setRightSlot(workspaceLayout, slot));
+      if (slot === 'closed' && active === 'right') setActive('left');
+      if (slot === 'preview' && left) {
+        const name = primarySelected(left.selected);
+        const entry = name ? left.entries.find((item) => item.name === name) : undefined;
+        if (name && entry) {
+          updatePreviewTarget({
+            path: joinLocal(left.path, name),
+            name,
+            size: entry.size,
+            modified: entry.modified
+          });
+        }
+      }
+    },
+    [active, left, updatePreviewTarget, updateWorkspaceLayout, workspaceLayout]
+  );
 
   const updateTranscriptDrawer = useCallback((patch: Partial<TranscriptDrawerState>) => {
     setTranscriptDrawer((prev) => {
@@ -2053,14 +2135,19 @@ function App() {
 
   const cmds = () => (active === 'left' ? leftCommands.current : rightCommands.current);
 
+  const activeListingPane = useCallback((): PaneState | null => {
+    if (active === 'left') return left;
+    return workspaceLayout.rightSlot === 'browse' ? right : null;
+  }, [active, left, right, workspaceLayout.rightSlot]);
+
   const focusJump = useCallback(() => {
     jumpInputRef.current?.focus();
     jumpInputRef.current?.select();
   }, []);
 
-  const goActive = useCallback(
-    async (path: string) => {
-      const setter = active === 'left' ? setLeft : setRight;
+  const goSide = useCallback(
+    async (side: 'left' | 'right', path: string) => {
+      const setter = side === 'left' ? setLeft : setRight;
       try {
         const next = await loadPane(path);
         setter((prev) => {
@@ -2081,12 +2168,13 @@ function App() {
         pushLog(error instanceof Error ? error.message : String(error));
       }
     },
-    [active, pushLog]
+    [pushLog]
   );
 
+  const goActive = useCallback((path: string) => goSide(active, path), [active, goSide]);
+
   const addCurrentFavorite = useCallback(async (path?: string) => {
-    const pane = active === 'left' ? left : right;
-    const target = path ?? pane?.path;
+    const target = path ?? activeListingPane()?.path;
     if (!target) return;
     try {
       const next = await api().addFavorite(target);
@@ -2095,7 +2183,7 @@ function App() {
     } catch (error) {
       pushLog(error instanceof Error ? error.message : String(error));
     }
-  }, [active, left, pushLog, right]);
+  }, [activeListingPane, pushLog]);
 
   const removeFavoriteChip = useCallback(
     async (path: string) => {
@@ -2218,7 +2306,10 @@ function App() {
       }
       if (event.key === 'Tab') {
         event.preventDefault();
-        setActive((side) => (side === 'left' ? 'right' : 'left'));
+        setActive((side) => {
+          if (side === 'left') return workspaceLayout.rightSlot === 'closed' ? 'left' : 'right';
+          return 'left';
+        });
         return;
       }
       if (event.altKey && event.key === 'ArrowLeft') {
@@ -2268,7 +2359,23 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, addCurrentFavorite, focusJump]);
+  }, [active, addCurrentFavorite, focusJump, workspaceLayout.rightSlot]);
+
+  useEffect(() => {
+    if (workspaceLayout.rightSlot !== 'preview' || !left) return;
+    const name = primarySelected(left.selected);
+    if (!name) return;
+    const entry = left.entries.find((item) => item.name === name);
+    const timer = window.setTimeout(() => {
+      updatePreviewTarget({
+        path: joinLocal(left.path, name),
+        name,
+        size: entry?.size ?? 0,
+        modified: entry?.modified
+      });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [left?.entries, left?.path, left?.selected, updatePreviewTarget, workspaceLayout.rightSlot]);
 
   useEffect(() => {
     return api().onMenuCommand((command) => {
@@ -2354,6 +2461,21 @@ function App() {
         case 'item:open-cursor':
           c?.openCursor();
           break;
+        case 'item:preview': {
+          const pane = activeListingPane();
+          const name = pane ? primarySelected(pane.selected) : null;
+          const entry = name && pane ? pane.entries.find((item) => item.name === name) : undefined;
+          if (pane && name) {
+            updatePreviewTarget({
+              path: joinLocal(pane.path, name),
+              name,
+              size: entry?.size ?? 0,
+              modified: entry?.modified
+            });
+            setSlot('preview');
+          }
+          break;
+        }
         case 'item:copy-path':
           c?.copyItemPath();
           break;
@@ -2389,7 +2511,19 @@ function App() {
           break;
       }
     });
-  }, [active, addCurrentFavorite, checkForUpdatesNow, detectedFileApps, fileAppPrefs, focusJump, launchApp, pushLog]);
+  }, [
+    active,
+    activeListingPane,
+    addCurrentFavorite,
+    checkForUpdatesNow,
+    detectedFileApps,
+    fileAppPrefs,
+    focusJump,
+    launchApp,
+    pushLog,
+    setSlot,
+    updatePreviewTarget
+  ]);
 
   const runGlobalJump = async () => {
     const q = jumpQuery.trim();
@@ -2401,7 +2535,7 @@ function App() {
     cmds()?.navigateFuzzy(q);
   };
 
-  const activePath = (active === 'left' ? left : right)?.path ?? '';
+  const activePath = activeListingPane()?.path ?? '';
   const activeIsFavorite = isFavoritePath(favorites, activePath);
   const updatePromptOpen = shouldPrompt(update, updateSettings.skippedVersion, dismissedUpdate, updateAsked);
 
@@ -2550,13 +2684,19 @@ function App() {
             <ToolButton
               icon="chevron-left"
               title="Back (Alt+Left)"
-              disabled={!canGoBack(historyOf(active === 'left' ? left : right))}
+              disabled={(() => {
+                const pane = activeListingPane();
+                return !pane || !canGoBack(historyOf(pane));
+              })()}
               onClick={() => cmds()?.back()}
             />
             <ToolButton
               icon="chevron-right"
               title="Forward (Alt+Right)"
-              disabled={!canGoForward(historyOf(active === 'left' ? left : right))}
+              disabled={(() => {
+                const pane = activeListingPane();
+                return !pane || !canGoForward(historyOf(pane));
+              })()}
               onClick={() => cmds()?.forward()}
             />
             <ToolButton icon="level-up" title="Parent (Alt+Up)" onClick={() => cmds()?.parent()} />
@@ -2564,17 +2704,17 @@ function App() {
             <ToolButton icon="refresh" title="Refresh" onClick={() => cmds()?.refresh()} />
           </div>
           <div className="tool-group">
-            <ToolButton icon="folder-plus" label="New Folder" hint="F7" title="New folder" tone="accent" onClick={() => cmds()?.newFolder()} />
-            <ToolButton icon="file-plus" label="New File" hint="Ctrl+N" title="New file" tone="accent" onClick={() => cmds()?.newFile()} />
-            <ToolButton icon="pencil" label="Rename" hint="F2" title="Rename" tone="warn" onClick={() => cmds()?.rename()} />
-            <ToolButton icon="trash" label="Delete" title="Delete" danger onClick={() => cmds()?.delete()} />
+            <ToolButton icon="folder-plus" label="New Folder" hint="F7" title="New folder" tone="accent" disabled={!activeListingPane()} onClick={() => cmds()?.newFolder()} />
+            <ToolButton icon="file-plus" label="New File" hint="Ctrl+N" title="New file" tone="accent" disabled={!activeListingPane()} onClick={() => cmds()?.newFile()} />
+            <ToolButton icon="pencil" label="Rename" hint="F2" title="Rename" tone="warn" disabled={!activeListingPane()} onClick={() => cmds()?.rename()} />
+            <ToolButton icon="trash" label="Delete" title="Delete" danger disabled={!activeListingPane()} onClick={() => cmds()?.delete()} />
           </div>
           <div className="tool-group">
-            <ToolButton icon="copy" label="Copy" title="Copy to clipboard" tone="violet" onClick={() => cmds()?.copy()} />
-            <ToolButton icon="cut" label="Cut" title="Cut to clipboard" tone="ok" onClick={() => cmds()?.cut()} />
+            <ToolButton icon="copy" label="Copy" title="Copy to clipboard" tone="violet" disabled={!activeListingPane()} onClick={() => cmds()?.copy()} />
+            <ToolButton icon="cut" label="Cut" title="Cut to clipboard" tone="ok" disabled={!activeListingPane()} onClick={() => cmds()?.cut()} />
             <ToolButton icon="clipboard" label="Paste" title="Paste" disabled={!clipboard} onClick={() => cmds()?.paste()} />
-            <ToolButton icon="send-right" label="Copy →" hint="F5" title="Copy selection to other pane" tone="violet" onClick={() => cmds()?.copyToOther()} />
-            <ToolButton icon="arrow-down" label="Move →" hint="F6" title="Move selection to other pane" tone="ok" onClick={() => cmds()?.moveToOther()} />
+            <ToolButton icon="send-right" label="Copy →" hint="F5" title="Copy selection to other pane" tone="violet" disabled={!otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.copyToOther()} />
+            <ToolButton icon="arrow-down" label="Move →" hint="F6" title="Move selection to other pane" tone="ok" disabled={!otherPaneIsListing(active, workspaceLayout.rightSlot)} onClick={() => cmds()?.moveToOther()} />
             <ToolButton icon="path" label="Copy Path" title="Copy path" tone="sky" onClick={() => cmds()?.copyPath()} />
           </div>
           <div className="tool-group">
@@ -2583,8 +2723,10 @@ function App() {
               icon="bot"
               label="Cursor"
               title="Open selection in Cursor"
+              disabled={!activeListingPane()}
               onClick={() => {
-                const pane = active === 'left' ? left : right;
+                const pane = activeListingPane();
+                if (!pane) return;
                 const focusName = primarySelected(pane.selected);
                 const target = focusName ? joinLocal(pane.path, focusName) : pane.path;
                 void api().openWith(target, 'cursor');
@@ -2595,6 +2737,7 @@ function App() {
             <ToolButton
               icon="list"
               title="Details view"
+              disabled={!activeListingPane()}
               onClick={() => {
                 const setter = active === 'left' ? setLeft : setRight;
                 setter((prev) => {
@@ -2608,6 +2751,7 @@ function App() {
             <ToolButton
               icon="grid"
               title="Icons view (Ctrl+wheel zoom)"
+              disabled={!activeListingPane()}
               onClick={() => {
                 const setter = active === 'left' ? setLeft : setRight;
                 setter((prev) => {
@@ -2621,6 +2765,7 @@ function App() {
             <ToolButton
               icon="image"
               title="Thumbnails view (Ctrl+wheel zoom)"
+              disabled={!activeListingPane()}
               onClick={() => {
                 const setter = active === 'left' ? setLeft : setRight;
                 setter((prev) => {
@@ -2633,6 +2778,22 @@ function App() {
             />
           </div>
           <div className="tool-group" role="group" aria-label="Workspace layout">
+            {workspaceLayout.rightSlot === 'closed' ? (
+              <>
+                <ToolButton
+                  icon="panel-left-open"
+                  label="Split"
+                  title="Show the right pane as a folder listing"
+                  onClick={() => setSlot('browse')}
+                />
+                <ToolButton
+                  icon="image"
+                  label="Preview"
+                  title="Show the right pane as a file preview"
+                  onClick={() => setSlot('preview')}
+                />
+              </>
+            ) : null}
             <ToolButton
               icon="split-v"
               title="Side by side"
@@ -2674,7 +2835,7 @@ function App() {
             terminalPrefs={terminalPrefs}
             demoText={demoText}
             clipboard={clipboard}
-            otherPath={right.path}
+            otherPath={workspaceLayout.rightSlot === 'browse' ? right.path : null}
             onActivate={() => setActive('left')}
             onChange={setLeft}
             onLog={pushLog}
@@ -2689,7 +2850,7 @@ function App() {
             }}
           />
         ) : null}
-        {!workspaceLayout.maximized ? (
+        {!workspaceLayout.maximized && workspaceLayout.rightSlot !== 'closed' ? (
           <div
             className={`workspace-gutter ${workspaceLayout.layout === 'split-h' ? 'horizontal' : 'vertical'}`}
             role="separator"
@@ -2730,32 +2891,51 @@ function App() {
             }
           />
         ) : null}
-        {workspaceLayout.maximized !== 'left' ? (
-          <FilePane
-            side="right"
-            pane={right}
-            active={active === 'right'}
-            maximized={workspaceLayout.maximized === 'right'}
-            showHidden={showHidden}
-            autoNavigate={autoNavigate}
-            speechSettings={speechSettings}
-            terminalPrefs={terminalPrefs}
-            demoText={demoText}
-            clipboard={clipboard}
-            otherPath={left.path}
-            onActivate={() => setActive('right')}
-            onChange={setRight}
-            onLog={pushLog}
-            onClipboard={setClipboard}
-            onToggleMaximize={() => updateWorkspaceLayout(toggleMaximize(workspaceLayout, 'right'))}
-            onRefreshPeer={() => refreshSide('left')}
-            askText={askText}
-            onOpenFile={openFile}
-            openWithFor={openWithFor}
-            onRegisterCommands={(c) => {
-              rightCommands.current = c;
-            }}
-          />
+        {workspaceLayout.rightSlot !== 'closed' && workspaceLayout.maximized !== 'left' ? (
+          workspaceLayout.rightSlot === 'preview' ? (
+            <PreviewPane
+              target={previewTarget}
+              active={active === 'right'}
+              onActivate={() => setActive('right')}
+              onOpen={(path) => void openFile(path, baseName(path))}
+              onBrowseFolder={(path) => {
+                setSlot('browse');
+                void goSide('right', parentLocal(path));
+              }}
+              onClose={() => setSlot('closed')}
+            />
+          ) : (
+            <FilePane
+              side="right"
+              pane={right}
+              active={active === 'right'}
+              maximized={workspaceLayout.maximized === 'right'}
+              showHidden={showHidden}
+              autoNavigate={autoNavigate}
+              speechSettings={speechSettings}
+              terminalPrefs={terminalPrefs}
+              demoText={demoText}
+              clipboard={clipboard}
+              otherPath={left.path}
+              slotControls={{
+                mode: 'browse',
+                onSelect: (mode) => setSlot(mode),
+                onClose: () => setSlot('closed')
+              }}
+              onActivate={() => setActive('right')}
+              onChange={setRight}
+              onLog={pushLog}
+              onClipboard={setClipboard}
+              onToggleMaximize={() => updateWorkspaceLayout(toggleMaximize(workspaceLayout, 'right'))}
+              onRefreshPeer={() => refreshSide('left')}
+              askText={askText}
+              onOpenFile={openFile}
+              openWithFor={openWithFor}
+              onRegisterCommands={(c) => {
+                rightCommands.current = c;
+              }}
+            />
+          )
         ) : null}
       </main>
 
