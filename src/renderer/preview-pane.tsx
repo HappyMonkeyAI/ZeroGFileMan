@@ -38,6 +38,7 @@ export function PreviewPane(props: {
   onClose: () => void;
 }) {
   const { target, active, onActivate, onOpen, onBrowseFolder, onClose } = props;
+  const path = target?.path ?? null;
   const [result, setResult] = useState<PreviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -45,17 +46,22 @@ export function PreviewPane(props: {
   const seq = useRef(0);
 
   useEffect(() => {
-    if (!target) {
+    // Invalidate any in-flight response before the early return so a target
+    // cleared mid-fetch cannot be repopulated by the stale reply.
+    const current = ++seq.current;
+    if (!path) {
       setResult(null);
       setError(null);
       setLoading(false);
       return;
     }
-    const current = ++seq.current;
-    setLoading(true);
+    // Drop the previous file's payload so the header falls back to `target`
+    // metadata instead of showing stale name/size/modified while loading.
+    setResult(null);
     setError(null);
+    setLoading(true);
     void window.fileman
-      .previewFile(target.path)
+      .previewFile(path)
       .then((next) => {
         if (current !== seq.current) return;
         setResult(next);
@@ -67,7 +73,7 @@ export function PreviewPane(props: {
         setError(describeError(reason));
         setLoading(false);
       });
-  }, [target, attempt]);
+  }, [path, attempt]);
 
   const name = result?.name ?? target?.name ?? '';
   const size = result?.size ?? target?.size ?? 0;
