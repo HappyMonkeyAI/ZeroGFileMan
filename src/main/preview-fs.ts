@@ -44,8 +44,17 @@ async function readText(
   const handle = await open(target, 'r');
   try {
     const buffer = Buffer.alloc(limit);
-    const { bytesRead } = await handle.read(buffer, 0, limit, 0);
-    const bytes = buffer.subarray(0, bytesRead);
+    // A single pread may return fewer than `limit` bytes (short read), and a
+    // short read would otherwise pass as a complete document because
+    // `truncated` is derived from the stat size. Accumulate until the cap or
+    // EOF, advancing the position by what we actually got.
+    let total = 0;
+    while (total < limit) {
+      const { bytesRead } = await handle.read(buffer, total, limit - total, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+    }
+    const bytes = buffer.subarray(0, total);
     if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
       return unsupported(target, name, size, 'binary', modified);
     }
