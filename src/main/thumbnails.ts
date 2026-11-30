@@ -9,11 +9,13 @@ export type ThumbnailResult = {
   height: number;
 };
 
+export type DecodedImage = ThumbnailResult;
+
 /**
  * Ask the OS thumbnailer first (Windows shell / macOS Quick Look): it runs off
  * the main thread and reuses the system thumbnail cache. Linux has no such
  * API, and the OS may have no handler for a format, so fall back to a full
- * decode — synchronous, but bounded by THUMBNAIL_MAX_BYTES.
+ * decode — synchronous, but bounded by the caller's size cap.
  */
 async function decode(target: string, edge: number): Promise<NativeImage | null> {
   if (process.platform === 'win32' || process.platform === 'darwin') {
@@ -25,6 +27,24 @@ async function decode(target: string, edge: number): Promise<NativeImage | null>
     }
   }
   return nativeImage.createFromPath(target);
+}
+
+/** Decode a local image at `edge` and return a data URL scaled to fit. */
+export async function decodeImage(target: string, edge: number): Promise<DecodedImage | null> {
+  const image = await decode(target, edge);
+  if (!image || image.isEmpty()) return null;
+  const size = image.getSize();
+  if (!size.width || !size.height) return null;
+  const longest = Math.max(size.width, size.height);
+  const scaled =
+    longest > edge
+      ? image.resize({
+          width: Math.max(1, Math.round((size.width * edge) / longest)),
+          height: Math.max(1, Math.round((size.height * edge) / longest))
+        })
+      : image;
+  const out = scaled.getSize();
+  return { dataUrl: scaled.toDataURL(), width: out.width, height: out.height };
 }
 
 /**
@@ -43,23 +63,5 @@ export async function readThumbnail(path: unknown, maxEdge = 256): Promise<Thumb
   if (!info.isFile()) return null;
   if (!isThumbnailCandidate(target, info.size, 'file')) return null;
   if (info.size > THUMBNAIL_MAX_BYTES) return null;
-
-  const image = await decode(target, edge);
-  if (!image || image.isEmpty()) return null;
-  const size = image.getSize();
-  if (!size.width || !size.height) return null;
-  const longest = Math.max(size.width, size.height);
-  const scaled =
-    longest > edge
-      ? image.resize({
-          width: Math.max(1, Math.round((size.width * edge) / longest)),
-          height: Math.max(1, Math.round((size.height * edge) / longest))
-        })
-      : image;
-  const out = scaled.getSize();
-  return {
-    dataUrl: scaled.toDataURL(),
-    width: out.width,
-    height: out.height
-  };
+  return decodeImage(target, edge);
 }
